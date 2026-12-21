@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gesture Car Controller</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
+
+    <style>
+        :root {
+            --ink: #14213d;
+            --paper: #eef2f7;
+            --panel: #ffffff;
+            --line: #d5dce6;
+            --muted: #55627a;
+
+            --blue: #0a79a8;
+            --orange: #f28c28;
+            --red: #c9341f;
+            --idle: #8b95a5;
+            --ok: #1f7a46;
+
+            --radius-panel: 16px;
+            --radius-tile: 10px;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 28px 20px 48px;
+            background: var(--paper);
+            color: var(--ink);
+            font-family: "Montserrat", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+            font-size: 16px;
+            line-height: 1.5;
+        }
+
+        .app {
+            max-width: 1080px;
+            margin: 0 auto;
+        }
+
+        /* Header */
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px 24px;
+            margin-bottom: 24px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .mark {
+            display: grid;
+            grid-template-columns: repeat(2, 12px);
+            grid-template-rows: repeat(2, 12px);
+            gap: 4px;
+            flex: none;
+        }
+
+        .mark i {
+            display: block;
+            border-radius: 2px;
+        }
+
+        .mark i:nth-child(1) { background: var(--red); }
+        .mark i:nth-child(2) { background: var(--orange); }
+        .mark i:nth-child(3) { background: var(--blue); }
+        .mark i:nth-child(4) { background: var(--ink); }
+
+        h1 {
+            margin: 0;
+            font-size: clamp(1.5rem, 3vw, 2.1rem);
+            line-height: 1.15;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+        }
+
+        .tagline {
+            margin: 4px 0 0;
+            color: var(--muted);
+            font-size: 0.9rem;
+        }
+
+        .bridge {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 14px;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            background: var(--panel);
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+
+        .bridge .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--idle);
+            flex: none;
+        }
+
+        .bridge[data-state="ok"] .dot { background: var(--ok); }
+        .bridge[data-state="error"] .dot { background: var(--red); }
+        .bridge[data-state="error"] { border-color: var(--red); color: var(--red); }
+
+        /* Layout */
+        main {
+            display: grid;
+            grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+            gap: 24px;
+            align-items: start;
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: var(--radius-panel);
+            padding: 20px;
+        }
+
+        h2 {
+            margin: 0 0 14px;
+            font-size: 1.05rem;
+            font-weight: 700;
+        }
+
+        /* Camera */
+        .stage {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            background: var(--ink);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        .stage canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .placeholder {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 24px;
+            text-align: center;
+            color: #dfe6f1;
+        }
+
+        .placeholder[hidden] {
+            display: none;
+        }
+
+        .placeholder svg {
+            width: 44px;
+            height: 44px;
+            stroke: #dfe6f1;
+            fill: none;
+            stroke-width: 1.6;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        .placeholder strong {
+            font-size: 1.1rem;
+        }
+
+        .placeholder p {
+            margin: 0;
+            max-width: 32ch;
+            font-size: 0.9rem;
+            color: #b8c3d6;
+        }
+
+        .camera-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            margin-top: 14px;
+            flex-wrap: wrap;
+        }
+
+        .seeing {
+            font-size: 1.05rem;
+            font-weight: 600;
+            min-width: 0;
+        }
+
+        .seeing span {
+            color: var(--muted);
+            font-weight: 500;
+        }
+
+        .skeleton-toggle {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 12px;
+            font-size: 0.9rem;
+            color: var(--muted);
+        }
+
+        .error {
+            margin: 14px 0 0;
+            padding: 10px 14px;
+            border-left: 4px solid var(--red);
+            background: #fbeceb;
+            border-radius: 6px;
+            font-size: 0.9rem;
+        }
+
+        .error[hidden] {
+            display: none;
+        }
+
+        /* Buttons */
+        button {
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+            border-radius: 10px;
+            padding: 11px 22px;
+            border: 2px solid var(--ink);
+            background: var(--ink);
+            color: #fff;
+            transition: background 0.12s, color 0.12s;
+        }
+
+        button:hover:not(:disabled) {
+            background: #24345a;
+        }
+
+        button.secondary {
+            background: transparent;
+            color: var(--ink);
+        }
+
+        button.secondary:hover:not(:disabled) {
+            background: #e3e9f2;
+        }
+
+        button:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        button.danger {
+            width: 100%;
+            margin-top: 18px;
+            padding: 14px 22px;
+            font-size: 1.05rem;
+            background: var(--red);
+            border-color: var(--red);
+        }
+
+        button.danger:hover:not(:disabled) {
+            background: #a82a18;
+        }
+
+        button.danger.resume {
+            background: transparent;
+            color: var(--ink);
+            border-color: var(--ink);
+        }
+
+        button.danger.resume:hover:not(:disabled) {
+            background: #e3e9f2;
+        }
+
+        :focus-visible {
+            outline: 3px solid var(--orange);
+            outline-offset: 2px;
+        }
+
+        /* Direction pad */
+        .pad {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-areas:
+                ". f ."
+                "l c r";
+            gap: 10px;
+            max-width: 340px;
+            margin: 0 auto;
+        }
+
+        .tile {
+            aspect-ratio: 1 / 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            border: 2px solid var(--line);
+            border-radius: var(--radius-tile);
+            background: #f6f8fb;
+            color: var(--muted);
+            font-size: 0.85rem;
+            font-weight: 600;
+            transition: background 0.12s, color 0.12s, border-color 0.12s;
+        }
+
+        .tile svg {
+            width: 34%;
+            height: 34%;
+            fill: currentColor;
+        }
+
+        .t-forward { grid-area: f; }
+        .t-left { grid-area: l; }
+        .t-right { grid-area: r; }
+        .t-center { grid-area: c; }
+
+        .t-left svg { transform: rotate(-90deg); }
+        .t-right svg { transform: rotate(90deg); }
+
+        .t-forward.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+        .t-left.on, .t-right.on { background: var(--orange); border-color: var(--orange); color: var(--ink); }
+        .t-center.on.stop { background: var(--red); border-color: var(--red); color: #fff; }
+        .t-center.on.idle { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+        .pad-caption {
+            margin: 16px 0 0;
+            text-align: center;
+            font-size: 0.95rem;
+            font-weight: 600;
+        }
+
+        .pad-caption.muted {
+            color: var(--muted);
+            font-weight: 500;
+        }
+
+        /* Confidence bars */
+        .section-gap {
+            margin-top: 28px;
+        }
+
+        .bars {
+            display: grid;
+            gap: 10px;
+        }
+
+        .bar-row {
+            display: grid;
+            grid-template-columns: 76px minmax(0, 1fr) 48px;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.9rem;
+        }
+
+        .bar-row .pct {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            color: var(--muted);
+        }
+
+        .track {
+            position: relative;
+            height: 12px;
+            border-radius: 6px;
+            background: #e6ebf2;
+        }
+
+        .fill {
+            height: 100%;
+            width: 0;
+            border-radius: 6px;
+            background: var(--idle);
+            opacity: 0.45;
+            transition: width 0.08s linear;
+        }
+
+        .fill.passed {
+            opacity: 1;
+        }
+
+        .fill[data-gesture="forward"] { background: var(--blue); }
+        .fill[data-gesture="left"],
+        .fill[data-gesture="right"] { background: var(--orange); }
+        .fill[data-gesture="stop"] { background: var(--red); }
+
+        .threshold {
+            position: absolute;
+            top: -3px;
+            bottom: -3px;
+            width: 2px;
+            background: var(--ink);
+        }
+
+        .rule {
+            margin: 12px 0 0;
+            font-size: 0.85rem;
+            color: var(--muted);
+        }
+
+        .empty {
+            margin: 0;
+            font-size: 0.9rem;
+            color: var(--muted);
+        }
+
+        /* Activity log */
+        .log {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: grid;
+            gap: 8px;
+            font-size: 0.9rem;
+        }
+
+        .log li {
+            display: flex;
+            gap: 12px;
+            align-items: baseline;
+        }
+
+        .log time {
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+            flex: none;
+        }
+
+        .log li.fail {
+            color: var(--red);
+            font-weight: 600;
+        }
+
+        @media (max-width: 860px) {
+            main {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            * {
+                transition: none !important;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="app">
+        <header>
+            <div class="brand">
+                <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                <div>
+                    <h1>Gesture car controller</h1>
+                    <p class="tagline">Your pose is read from the camera and sent to the car over Bluetooth.</p>
+                </div>
+            </div>
+
+            <div class="bridge" id="bridge" data-state="idle" role="status" aria-live="polite">
+                <span class="dot" aria-hidden="true"></span>
+                <span id="bridgeText">Bridge not contacted yet</span>
+            </div>
+        </header>
+
+        <main>
+            <section class="panel" aria-labelledby="cameraTitle">
+                <h2 id="cameraTitle">Camera</h2>
+
+                <div class="stage" id="stage">
+                    <div class="placeholder" id="placeholder">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M3 8a2 2 0 0 1 2-2h2l1.5-2h7L17 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                            <circle cx="12" cy="13" r="3.5" />
+                        </svg>
+                        <strong id="placeholderTitle">Camera is off</strong>
+                        <p id="placeholderText">Start the camera, then stand where it can see you and make a trained gesture.</p>
+                    </div>
+                </div>
+
+                <div class="camera-bar">
+                    <div class="seeing" id="seeing">Camera off</div>
+                    <button id="startButton" type="button">Start camera</button>
+                </div>
+
+                <label class="skeleton-toggle">
+                    <input type="checkbox" id="skeletonToggle" checked>
+                    Show body outline on the camera image
+                </label>
+
+                <p class="error" id="error" role="alert" hidden></p>
+            </section>
+
+            <section class="panel" aria-labelledby="carTitle">
+                <h2 id="carTitle">Car command</h2>
+
+                <div class="pad" id="pad">
+                    <div class="tile t-forward" data-cmd="F">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8 9h-5v7H9v-7H4z" /></svg>
+                        <span>Forward</span>
+                    </div>
+                    <div class="tile t-left" data-cmd="L">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8 9h-5v7H9v-7H4z" /></svg>
+                        <span>Left</span>
+                    </div>
+                    <div class="tile t-center" data-cmd="SN" id="centerTile">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+                        <span id="centerLabel">Stop</span>
+                    </div>
+                    <div class="tile t-right" data-cmd="R">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8 9h-5v7H9v-7H4z" /></svg>
+                        <span>Right</span>
+                    </div>
+                </div>
+
+                <p class="pad-caption muted" id="padCaption">No command sent yet</p>
+
+                <button class="danger" id="stopButton" type="button">Stop car</button>
+
+                <div class="section-gap">
+                    <h2>How sure the model is</h2>
+                    <div class="bars" id="bars">
+                        <p class="empty">Confidence for each gesture appears once the camera is running.</p>
+                    </div>
+                    <p class="rule" id="rule"></p>
+                </div>
+
+                <div class="section-gap">
+                    <h2>Recent activity</h2>
+                    <ul class="log" id="log">
+                        <li class="empty-item"><p class="empty">Commands sent to the car will appear here.</p></li>
+                    </ul>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        const MODEL_URL = "../model/model.json";
+        const METADATA_URL = "../model/metadata.json";
+
+        let model;
+        let webcam;
+        let running = false;
+        let halted = false;
+
+        const COMMAND_URL = "http://127.0.0.1:8765/gesture";
+
+        const gestureCommands = {
+            forward: "F",
+            right: "R",
+            left: "L",
+            stop: "S",
+            neutral: "N"
+        };
+
+        const commandNames = {
+            F: "Forward",
+            R: "Right",
+            L: "Left",
+            S: "Stop",
+            N: "Idle"
+        };
+
+        const MOVEMENT = ["F", "R", "L"];
+        const CONFIDENCE_THRESHOLD = 0.80;
+        const STABLE_FRAMES = 3;
+        const HEARTBEAT_INTERVAL = 200;
+        const RETRY_INTERVAL = 500;
+        const REQUEST_TIMEOUT = 2000;
+
+        let stableGesture = "";
+        let stableCount = 0;
+        let lastSentCommand = "";
+        let lastCommandSentAt = 0;
+        let lastAttemptAt = 0;
+        let bridgeOk = null;
+
+        const $ = (id) => document.getElementById(id);
+        const startButton = $("startButton");
+        const stopButton = $("stopButton");
+        const stage = $("stage");
+        const placeholder = $("placeholder");
+        const seeing = $("seeing");
+        const errorBox = $("error");
+        const barsBox = $("bars");
+        const logBox = $("log");
+        const padCaption = $("padCaption");
+
+        $("rule").textContent =
+            `The thick line marks ${Math.round(CONFIDENCE_THRESHOLD * 100)}%. A gesture is sent once it stays above that line for ${STABLE_FRAMES} frames in a row.`;
+
+        function setBridge(state, text) {
+            $("bridge").dataset.state = state;
+            $("bridgeText").textContent = text;
+        }
+
+        function showError(message) {
+            errorBox.textContent = message;
+            errorBox.hidden = false;
+        }
+
+        function clearError() {
+            errorBox.hidden = true;
+            errorBox.textContent = "";
+        }
+
+        function setPad(command) {
+            document.querySelectorAll(".tile").forEach(tile => tile.classList.remove("on", "stop", "idle"));
+
+            const center = $("centerTile");
+            $("centerLabel").textContent = "Stop";
+
+            if (command === "F") document.querySelector(".t-forward").classList.add("on");
+            if (command === "L") document.querySelector(".t-left").classList.add("on");
+            if (command === "R") document.querySelector(".t-right").classList.add("on");
+            if (command === "S") center.classList.add("on", "stop");
+            if (command === "N") {
+                center.classList.add("on", "idle");
+                $("centerLabel").textContent = "Idle";
+            }
+
+            padCaption.classList.toggle("muted", !command);
+            padCaption.textContent = command
+                ? `Last command: ${commandNames[command]} (${command})`
+                : "No command sent yet";
+        }
+
+        const logEntries = [];
+
+        function addLog(text, failed) {
+            const time = new Date().toLocaleTimeString([], {
+                hour: "2-digit", minute: "2-digit", second: "2-digit"
+            });
+
+            logEntries.unshift({ time, text, failed });
+            if (logEntries.length > 6) logEntries.length = 6;
+
+            logBox.replaceChildren(...logEntries.map(entry => {
+                const li = document.createElement("li");
+                if (entry.failed) li.className = "fail";
+
+                const t = document.createElement("time");
+                t.textContent = entry.time;
+
+                const s = document.createElement("span");
+                s.textContent = entry.text;
+
+                li.append(t, s);
+                return li;
+            }));
+        }
+
+        const barRows = {};
+
+        function buildBars(predictions) {
+            const order = Object.keys(gestureCommands);
+            const names = predictions.map(p => p.className).sort((a, b) => {
+                const ia = order.indexOf(a), ib = order.indexOf(b);
+                return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+            });
+
+            barsBox.replaceChildren();
+
+            names.forEach(name => {
+                const row = document.createElement("div");
+                row.className = "bar-row";
+
+                const label = document.createElement("span");
+                label.textContent = name;
+
+                const track = document.createElement("div");
+                track.className = "track";
+
+                const fill = document.createElement("div");
+                fill.className = "fill";
+                fill.dataset.gesture = name;
+
+                const mark = document.createElement("div");
+                mark.className = "threshold";
+                mark.style.left = `calc(${CONFIDENCE_THRESHOLD * 100}% - 1px)`;
+
+                track.append(fill, mark);
+
+                const pct = document.createElement("span");
+                pct.className = "pct";
+                pct.textContent = "0%";
+
+                row.append(label, track, pct);
+                barsBox.appendChild(row);
+
+                barRows[name] = { fill, pct };
+            });
+        }
+
+        function renderBars(predictions) {
+            if (!Object.keys(barRows).length) buildBars(predictions);
+
+            predictions.forEach(item => {
+                const row = barRows[item.className];
+                if (!row) return;
+
+                const percent = item.probability * 100;
+                row.fill.style.width = percent.toFixed(1) + "%";
+                row.fill.classList.toggle("passed", item.probability >= CONFIDENCE_THRESHOLD);
+                row.pct.textContent = Math.round(percent) + "%";
+            });
+        }
+
+        function resetBars() {
+            Object.keys(barRows).forEach(name => delete barRows[name]);
+            barsBox.innerHTML =
+                '<p class="empty">Confidence for each gesture appears once the camera is running.</p>';
+        }
+
+        function setStopButton() {
+            stopButton.textContent = halted ? "Resume gesture control" : "Stop car";
+            stopButton.classList.toggle("resume", halted);
+
+            if (halted) {
+                padCaption.classList.remove("muted");
+                padCaption.textContent = "Gesture control is paused. The car will not move.";
+            }
+        }
+
+        async function sendGesture(gesture) {
+            const command = gestureCommands[gesture];
+
+            if (!command) return;
+
+            lastAttemptAt = Date.now();
+
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+
+            try {
+                const response = await fetch(
+                    `${COMMAND_URL}?command=${command}`,
+                    { signal: controller.signal }
+                );
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const message = await response.text();
+
+                console.log("Bridge response:", message);
+
+                const recovered = bridgeOk === false;
+                const changed = command !== lastSentCommand;
+
+                bridgeOk = true;
+                lastSentCommand = command;
+                lastCommandSentAt = Date.now();
+
+                setBridge("ok", "Bridge connected");
+                setPad(command);
+                if (halted) setStopButton();
+
+                if (changed || recovered) {
+                    addLog(`Sent ${commandNames[command]} (${command})`, false);
+                }
+
+            } catch (error) {
+                console.error("Command transmission failed:", error);
+
+                const reason = error.name === "AbortError" ? "no reply" : error.message;
+
+                if (bridgeOk !== false) {
+                    addLog(`Could not reach the bridge (${reason})`, true);
+                }
+
+                bridgeOk = false;
+                setBridge("error", "Bridge unreachable");
+
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        function resetStable() {
+            stableGesture = "";
+            stableCount = 0;
+        }
+
+        function setCameraUI(on) {
+            placeholder.hidden = on;
+            startButton.textContent = on ? "Stop camera" : "Start camera";
+            startButton.classList.toggle("secondary", on);
+            startButton.disabled = false;
+
+            if (!on) {
+                $("placeholderTitle").textContent = "Camera is off";
+                $("placeholderText").textContent =
+                    "Start the camera, then stand where it can see you and make a trained gesture.";
+                seeing.textContent = "Camera off";
+            }
+        }
+
+        async function startCamera() {
+            startButton.disabled = true;
+            clearError();
+
+            placeholder.hidden = false;
+            $("placeholderTitle").textContent = "Starting";
+            $("placeholderText").textContent = model
+                ? "Waiting for the camera."
+                : "Loading the gesture model.";
+            seeing.textContent = "Starting";
+
+            try {
+                if (!model) {
+                    model = await tmPose.load(
+                        MODEL_URL,
+                        METADATA_URL
+                    );
+                }
+
+                const size = 400;
+                webcam = new tmPose.Webcam(size, size, true);
+
+                await webcam.setup();
+                await webcam.play();
+
+                stage.appendChild(webcam.canvas);
+
+                resetStable();
+                running = true;
+                setCameraUI(true);
+                seeing.textContent = "Camera ready";
+
+                window.requestAnimationFrame(loop);
+
+            } catch (error) {
+                console.error(error);
+                showError(
+                    "Could not start: " + error.message +
+                    ". Check that the model folder sits next to the folder this page is served from, " +
+                    "and that the browser may use the camera."
+                );
+                setCameraUI(false);
+            }
+        }
+
+        async function stopCamera() {
+            running = false;
+            startButton.disabled = true;
+
+            try {
+                if (webcam) {
+                    webcam.stop();
+                    if (webcam.canvas && webcam.canvas.parentNode) {
+                        webcam.canvas.parentNode.removeChild(webcam.canvas);
+                    }
+                }
+            } catch (error) {
+                console.error(error);
+            }
+
+            resetStable();
+            resetBars();
+            setCameraUI(false);
+
+            await sendGesture("stop");
+        }
+
+        function drawPose(pose) {
+            if (!$("skeletonToggle").checked || !pose) return;
+
+            const ctx = webcam.canvas.getContext("2d");
+            const minConfidence = 0.5;
+
+            tmPose.drawKeypoints(pose.keypoints, minConfidence, ctx);
+            tmPose.drawSkeleton(pose.keypoints, minConfidence, ctx);
+        }
+
+        async function handleGesture(best) {
+            const command = gestureCommands[best.className];
+
+            if (best.probability < CONFIDENCE_THRESHOLD) {
+                resetStable();
+                return;
+            }
+
+            if (!command) {
+                resetStable();
+
+                if (!halted && MOVEMENT.includes(lastSentCommand)) {
+                    await sendGesture("stop");
+                }
+                return;
+            }
+
+            if (best.className === stableGesture) {
+                stableCount++;
+            } else {
+                stableGesture = best.className;
+                stableCount = 1;
+            }
+
+            if (halted || stableCount < STABLE_FRAMES) return;
+
+            const now = Date.now();
+            const isMovement = MOVEMENT.includes(command);
+
+            const waitingToRetry =
+                bridgeOk === false && now - lastAttemptAt < RETRY_INTERVAL;
+
+            const shouldSend =
+                !waitingToRetry &&
+                (
+                    command !== lastSentCommand ||
+                    (isMovement && now - lastCommandSentAt >= HEARTBEAT_INTERVAL)
+                );
+
+            if (shouldSend) {
+                await sendGesture(stableGesture);
+            }
+        }
+
+        async function loop() {
+            if (!running) return;
+
+            try {
+                webcam.update();
+
+                // Extract body-pose information from the webcam
+                const { pose, posenetOutput } =
+                    await model.estimatePose(webcam.canvas);
+
+                // Classify the extracted pose
+                const prediction =
+                    await model.predict(posenetOutput);
+
+                if (!running) return;
+
+                prediction.sort(
+                    (a, b) => b.probability - a.probability
+                );
+
+                const best = prediction[0];
+
+                drawPose(pose);
+                renderBars(prediction);
+
+                seeing.innerHTML = "";
+                seeing.append(
+                    document.createTextNode(best.className + " "),
+                    Object.assign(document.createElement("span"), {
+                        textContent: Math.round(best.probability * 100) + "%"
+                    })
+                );
+
+                await handleGesture(best);
+
+            } catch (error) {
+                console.error("Pose recognition error:", error);
+                showError("Recognition error: " + error.message);
+
+                running = false;
+                try { webcam.stop(); } catch (e) { /* ignore */ }
+                setCameraUI(false);
+                return;
+            }
+
+            window.requestAnimationFrame(loop);
+        }
+
+        startButton.addEventListener("click", () => {
+            if (running) stopCamera();
+            else startCamera();
+        });
+
+        async function toggleHalt() {
+            halted = !halted;
+
+            if (halted) {
+                resetStable();
+                setStopButton();
+                await sendGesture("stop");
+                setStopButton();
+            } else {
+                setStopButton();
+                setPad(lastSentCommand);
+            }
+        }
+
+        stopButton.addEventListener("click", toggleHalt);
+
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && !halted) toggleHalt();
+        });
+
+        setPad("");
+    </script>
+</body>
+
+</html>
