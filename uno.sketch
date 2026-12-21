@@ -1,0 +1,123 @@
+
+#include <SoftwareSerial.h>
+
+// BLE communication
+SoftwareSerial bleSerial(10, 11);
+
+// L298N motor driver pins
+const int IN1 = 2;
+const int IN2 = 3;
+const int IN3 = 4;
+const int IN4 = 5;
+
+const unsigned long COMMAND_TIMEOUT = 500;
+unsigned long lastCommandTime = 0;
+bool movementActive = false;
+
+#define MOTOR_OUTPUT_ENABLED 1
+
+void stopMotors() {
+#if MOTOR_OUTPUT_ENABLED
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, LOW);
+  digitalWrite(IN3, LOW);
+  digitalWrite(IN4, LOW);
+#endif
+}
+
+void moveForward() {
+#if MOTOR_OUTPUT_ENABLED
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+
+  digitalWrite(IN3, HIGH);
+  digitalWrite(IN4, LOW);
+#endif
+}
+
+void turnRight() {
+#if MOTOR_OUTPUT_ENABLED
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+
+  digitalWrite(IN3, LOW);
+  digitalWrite(IN4, HIGH);
+#endif
+}
+
+void turnLeft() {
+#if MOTOR_OUTPUT_ENABLED
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, HIGH);
+
+  digitalWrite(IN3, HIGH);
+  digitalWrite(IN4, LOW);
+#endif
+}
+
+void setup() {
+  Serial.begin(9600);
+  bleSerial.begin(9600);
+
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+  pinMode(IN3, OUTPUT);
+  pinMode(IN4, OUTPUT);
+
+  stopMotors();
+
+  Serial.println("Gesture Car Controller Ready");
+  Serial.println("Motor outputs disabled for testing.");
+}
+
+void loop() {
+  if (bleSerial.available()) {
+    char received = bleSerial.read();
+  
+  
+    switch (received) {
+      case 'F':
+      case 'f':
+        
+        lastCommandTime = millis();
+        movementActive = true;
+        moveForward();
+        Serial.println("FORWARD");
+        break;
+  
+      case 'R':
+      case 'r':
+      
+        lastCommandTime = millis();
+        movementActive = true;
+        turnRight();
+        Serial.println("RIGHT");
+        break;
+  
+      case 'L':
+      case 'l':
+        
+        lastCommandTime = millis();
+        movementActive = true;
+        turnLeft();
+        Serial.println("LEFT");
+        break;
+  
+      case 'S':
+      case 's':
+      case 'N':
+      case 'n':
+        movementActive = false;
+        stopMotors();
+        Serial.println("STOPPED");
+        break;
+    }
+  }
+  
+  if (movementActive &&
+      millis() - lastCommandTime > COMMAND_TIMEOUT) {
+    movementActive = false;
+    stopMotors();
+    Serial.println("SAFETY TIMEOUT: STOPPED");
+  }
+}
